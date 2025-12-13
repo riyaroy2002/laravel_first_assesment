@@ -2,62 +2,57 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
+use Carbon\Carbon;
 use App\Models\User;
+use Illuminate\Support\Str;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use App\Http\Controllers\Controller;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Session;
+use Illuminate\Validation\Rules\Password;
 
 class AuthController extends Controller
 {
-    public function showLogin()
+    public function showLoginForm()
     {
         return view('auth.login');
     }
 
     public function login(Request $request)
     {
-        $request->validate([
-            'email' => 'required|email',
-            'password' => 'required',
-        ]);
+            $request->validate([
+                'email'    => 'required|email|exists:users,email',
+                'password' => ['required',Password::min(8)->mixedCase()->numbers()->symbols()],
+            ]);
 
-        $user = User::where('email', $request->email)->first();
+            try {
+                    $user = User::where('email',$request->email)->first();
+                    if (!$user){
+                        return back()->withErrors(['email' => "User does not exist!"])->withInput();
+                    }
+                    if (!Hash::check($request->password, $user->password)){
+                        return back()->withErrors(['password' => "Invalid password!"])->withInput();
+                    }
+                    if(!Auth::attempt($request->only('email','password'))) {
+                        return back()->withErrors(['email' => "Authentication failed!"])->withInput();
+                    }
+                    return redirect()->route('index')->with('success',"Login successful!");
+            } catch (\Exception $e){
+                    return back()->withErrors(['email' => "Something went wrong. Please try again later."])->withInput();
+            }
 
-        if (! $user || ! Hash::check($request->password, $user->password)) {
-            return back()->withErrors(['email' => 'Invalid credentials'])->withInput();
-        }
-
-        session()->put('user_id', $user->id);
-
-        return redirect()->route('employees.index');
+        
     }
 
-    public function showRegister()
-    {
-        return view('auth.register');
-    }
-
-    public function register(Request $request)
-    {
-        $data = $request->validate([
-            'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email',
-            'password' => 'required|confirmed|min:6',
-        ]);
-
-        $user = User::create([
-            'name' => $data['name'],
-            'email' => $data['email'],
-            'password' => Hash::make($data['password']),
-        ]);
-
-        session()->put('user_id', $user->id);
-
-        return redirect()->route('employees.index');
-    }
-
+   
     public function logout()
     {
-        session()->forget('user_id');
+        Auth::logout();
+        request()->session()->invalidate();
+        request()->session()->regenerateToken();
         return redirect()->route('login');
     }
 }

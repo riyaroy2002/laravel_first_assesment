@@ -4,87 +4,118 @@ namespace App\Http\Controllers;
 
 use App\Models\Employee;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class EmployeeController extends Controller
 {
     public function index()
     {
-        $employees = Employee::paginate(10);
-        return view('employees.index', compact('employees'));
+        $this->authorize('viewAny',Employee::class);
+        $employees = Employee::orderBy('id','ASC')->paginate(10);
+        return view('employees.index',compact('employees'));
     }
 
     public function create()
     {
+        $this->authorize('create',Employee::class);
         return view('employees.create');
     }
 
     public function store(Request $request)
     {
-        $data = $request->validate([
-            'name' => 'required|max:255',
-            'email' => 'required|email|unique:employees,email',
-            'phone' => 'required|max:20',
-            'designation' => 'required|max:255',
-            'salary' => 'required|numeric|min:0',
-            'photo' => 'nullable|image|max:2048',
-        ]);
+           $this->authorize('create',Employee::class);
 
-        if ($request->hasFile('photo')) {
-            // FIXED VERSION ✔
-            $path = $request->file('photo')->store('employees', 'public');
-            $data['photo'] = basename($path);
-        }
+           $validated = $request->validate([
+                'name'        => 'required|string|max:255',
+                'email'       => ['required','email'    ,Rule::unique('employees','email')],
+                'phone'       => ['required','digits:10',Rule::unique('employees','phone')],
+                'designation' => 'required|string|max:100',
+                'salary'      => 'required|numeric',
+                'photo'       => 'nullable|image|mimes:jpg,jpeg,png|max:2048'
+            ]);
 
-        Employee::create($data);
+            DB::beginTransaction();
 
-        return redirect()->route('employees.index')
-                         ->with('success', 'Employee added successfully.');
+            try {
+                    $photo = null;
+                    $photo = $this->customSaveImage($request->file('photo'),'employees/employees_photo');
+                    if ($request->hasFile('photo')) {
+                        $validated['photo'] = $photo;
+                    }
+                    Employee::create($validated);
+                    DB::commit();
+                    return redirect()->route('index')->with('success', 'Employee created successfully.');
+            }catch(\Exception $e){
+                    DB::rollBack();
+                    return redirect()->back()->with('error', 'Something went wrong. Please try again later.')->withInput();
+            }
     }
 
-    public function edit(Employee $employee)
+    public function edit($id)
     {
+        $employee = Employee::findOrFail($id);
+        $this->authorize('update', $employee);
         return view('employees.edit', compact('employee'));
     }
 
-    public function update(Request $request, Employee $employee)
+    public function update(Request $request,$id)
     {
-        $data = $request->validate([
-            'name' => 'required|max:255',
-            'email' => 'required|email|unique:employees,email,' . $employee->id,
-            'phone' => 'required|max:20',
-            'designation' => 'required|max:255',
-            'salary' => 'required|numeric|min:0',
-            'photo' => 'nullable|image|max:2048',
-        ]);
+        $employee = Employee::findOrFail($id);
+        $this->authorize('update', $employee);
 
-        if ($request->hasFile('photo')) {
+        DB::beginTransaction();
+        try {
 
-            // Delete old photo
-            if ($employee->photo) {
-                Storage::disk('public')->delete('employees/' . $employee->photo);
-            }
+                $validated = $request->validate([
+                    'name'        => 'required|string|max:255',
+                    'email'       => ['required','email'    ,Rule::unique('employees', 'email')->ignore($id)],
+                    'phone'       => ['required','digits:10',Rule::unique('employees','phone')->ignore($id)],
+                    'designation' => 'required|string|max:100',
+                    'salary'      => 'required|numeric',
+                    'photo'       => 'nullable|image|mimes:jpg,jpeg,png|max:2048'
+                ]);
 
-            // Save new
-            $path = $request->file('photo')->store('employees', 'public');
-            $data['photo'] = basename($path);
+                if ($request->hasFile('photo')){
+                    $oldPhoto = $employee->photo;
+                    if(file_exists($oldPhoto)) @unlink($oldPhoto);
+                    $photo = $this->customSaveImage($request->file('photo'),'employees/employees_photo');
+                    $validated['photo'] = $photo;
+                }
+                $employee->update($validated);
+
+            DB::commit();
+            return redirect()->route('index')->with('success','Employee updated successfully.');
+        }catch(\Exception $e){
+            DB::rollBack();
+            return redirect()->back()->with('error', 'Something went wrong. Please try again later.')->withInput();
         }
-
-        $employee->update($data);
-
-        return redirect()->route('employees.index')
-                         ->with('success', 'Employee updated successfully.');
     }
 
-    public function destroy(Employee $employee)
+    public function destroy($id)
     {
-        if ($employee->photo) {
-            Storage::disk('public')->delete('employees/' . $employee->photo);
-        }
+        $employee = Employee::findOrFail($id);
+        $this->authorize('delete', $employee);
 
-        $employee->delete();
+        DB::beginTransaction();
+        try {
+                $oldPhoto = $employee->photo;
+                if(file_exists($oldPhoto)) @unlink($oldPhoto);
+                $employee->delete();
+                DB::commit();
+                return redirect()->back()->with('success','Employee Deleted Successfully.');
+            }catch(\Exception $e){
+                DB::rollBack();
+                return redirect()->back()->with('error', 'Something went wrong. Please try again later.')->withInput();
+            }
+    }
 
-        return redirect()->route('employees.index')
-                         ->with('success', 'Employee deleted.');
+    private function customSaveImage($file,$path)
+    {
+        $filename = uniqid() . time() . rand(10,1000000) . '.' .$file->getClientOriginalExtension();
+        Storage::disk('public')->putFileAs($path, $file, $filename);
+        $fileUrl = 'storage/' . $path . '/' . $filename;
+        return $fileUrl;
     }
 }

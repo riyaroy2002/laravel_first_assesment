@@ -3,6 +3,7 @@
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use App\Http\Middleware\CheckAuthentication;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -13,8 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function ($middleware) {
     // Register middleware aliases for route usage
     $middleware->alias([
-        'auth.custom' => \App\Http\Middleware\AuthenticateCustom::class,
-        'admin'       => \App\Http\Middleware\AdminMiddleware::class,
+        'auth_check'  => \App\Http\Middleware\CheckAuthentication::class
     ]);
 })
 

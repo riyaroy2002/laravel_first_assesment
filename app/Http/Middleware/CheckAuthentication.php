@@ -3,22 +3,18 @@
 namespace App\Http\Middleware;
 
 use Closure;
-use Illuminate\Http\Request;
 use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
-class AuthenticateCustom
+class CheckAuthentication
 {
     public function handle(Request $request, Closure $next)
-    {
-        if (! session()->has('user_id')) {
+    {   
+        if (!Auth::check()){
             return redirect()->route('login');
         }
-
-        $user = User::find(session('user_id'));
-        if ($user) {
-            view()->share('auth_user', $user);
-        }
-
+        
         return $next($request);
     }
 }
